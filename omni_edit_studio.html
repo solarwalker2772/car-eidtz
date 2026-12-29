@@ -1,0 +1,539 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>OmniEdit AI — Universal Prompt Video Studio</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body {
+      background: #06070a;
+      color: #f1f5f9;
+      margin: 0;
+      padding: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .panel {
+      background: #10131c;
+      border: 1px solid #22283a;
+      border-radius: 16px;
+      padding: 18px;
+      width: 440px;
+    }
+    h2 { margin: 0 0 6px; color: #38bdf8; font-size: 1.25rem; }
+    .sub { font-size: 0.8rem; color: #94a3b8; margin-bottom: 12px; }
+    label { display: block; margin: 10px 0 4px; font-size: 0.82rem; color: #cbd5e1; font-weight: 600; }
+    textarea, input, select {
+      width: 100%;
+      background: #06070a;
+      border: 1px solid #2a3247;
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+    textarea { height: 115px; line-height: 1.4; }
+    .row { display: flex; gap: 10px; }
+    .row > div { flex: 1; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      background: #1a2030;
+      border: 1px solid #2e3852;
+      color: #cbd5e1;
+      padding: 5px 9px;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .chip:hover { background: #38bdf8; color: #06070a; font-weight: bold; }
+    button.main-btn {
+      width: 100%;
+      margin-top: 12px;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .btn-render { background: #38bdf8; color: #06070a; }
+    .btn-render:hover { background: #0ea5e9; }
+    .btn-prev { background: #1e2538; color: #fff; }
+    .btn-prev:hover { background: #2e3854; }
+    canvas {
+      background: #000;
+      border: 2px solid #22283a;
+      border-radius: 14px;
+      box-shadow: 0 16px 45px rgba(0,0,0,0.85);
+      max-height: 82vh;
+      aspect-ratio: 9 / 16;
+    }
+    #aiBadge {
+      margin-top: 8px;
+      padding: 7px 10px;
+      background: #0b192c;
+      border: 1px solid #1d4ed8;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      color: #7dd3fc;
+    }
+    #status { margin-top: 8px; font-size: 0.82rem; color: #4ade80; text-align: center; }
+  </style>
+</head>
+<body>
+
+
+  <div class="panel">
+    <h2>🎬 OmniEdit Prompt Engine</h2>
+    <div class="sub">Type any vibe (BMW car edit, Sad Football, Retro CRT, Phonk, Roblox) — the engine auto-builds the effects!</div>
+
+
+    <label>1. Describe Your Edit Style (Prompt):</label>
+    <input type="text" id="stylePrompt" value="bmw m4 night drive car edit speed ramp shake neon" oninput="analyzePrompt()">
+    <div class="presets">
+      <span class="chip" onclick="setPreset('bmw')">🏎️ BMW / Car Edit</span>
+      <span class="chip" onclick="setPreset('sad')">🥀 Sad Emotional</span>
+      <span class="chip" onclick="setPreset('retro')">📺 Retro CRT Football</span>
+      <span class="chip" onclick="setPreset('phonk')">⚡ Hard Beat / Phonk</span>
+      <span class="chip" onclick="setPreset('roblox')">👁️ Roblox Horror</span>
+    </div>
+    <div id="aiBadge">🤖 Active Engine: <b>BMW / Night Car Edit</b></div>
+
+
+    <label>2. Upload Video Clips or Images (BMW clips, football, etc.):</label>
+    <input type="file" id="mediaInput" accept="video/*,image/*" multiple>
+
+
+    <label>3. Upload Song / Engine Audio (.mp3 / .wav):</label>
+    <input type="file" id="audioInput" accept="audio/*">
+
+
+    <label>4. Scene Captions (One scene per line — or use | for 3-tier lines):</label>
+    <textarea id="captionsInput">THERAPY IS EXPENSIVE.
+SO I BOUGHT A BMW. 🏎️💨
+3:00 AM EMPTY HIGHWAY.
+NO WORDS. JUST BOOST. 🔥</textarea>
+
+
+    <div class="row">
+      <div>
+        <label>Creator Watermark:</label>
+        <input type="text" id="watermarkInput" value="A R C E D Z">
+      </div>
+      <div>
+        <label>Sec Per Scene:</label>
+        <input type="number" id="secInput" value="2.0" min="0.8" max="8.0" step="0.2">
+      </div>
+    </div>
+
+
+    <button class="main-btn btn-render" onclick="startEngine(true)">🎬 Generate & Download Edit (.webm)</button>
+    <button class="main-btn btn-prev" onclick="startEngine(false)">▶️ Live Preview</button>
+    <div id="status">Ready — upload BMW clips & song or click Live Preview!</div>
+  </div>
+
+
+  <div>
+    <canvas id="editCanvas" width="540" height="960"></canvas>
+  </div>
+
+
+  <script>
+
+
+    const canvas = document.getElementById('editCanvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const aiBadge = document.getElementById('aiBadge');
+
+
+    let mediaList = [];
+    let audioUrl = null;
+    let running = false;
+
+
+    const scanCanvas = document.createElement('canvas');
+    scanCanvas.width = 4; scanCanvas.height = 4;
+    const sCtx = scanCanvas.getContext('2d');
+    sCtx.fillStyle = 'rgba(0,0,0,0.28)';
+    sCtx.fillRect(0, 0, 4, 2);
+    const scanPattern = ctx.createPattern(scanCanvas, 'repeat');
+
+
+    const particles = Array.from({ length: 30 }, () => ({
+      x: Math.random() * 540, y: Math.random() * 960,
+      r: Math.random() * 3.5 + 1, vy: -(Math.random() * 1.4 + 0.4)
+    }));
+
+
+    function setPreset(type) {
+      const pInput = document.getElementById('stylePrompt');
+      const cInput = document.getElementById('captionsInput');
+      const sInput = document.getElementById('secInput');
+      if (type === 'bmw') {
+        pInput.value = 'bmw m4 night drive car edit speed ramp shake neon';
+        cInput.value = 'THERAPY IS EXPENSIVE.\nSO I BOUGHT A BMW. 🏎️💨\n3:00 AM EMPTY HIGHWAY.\nNO WORDS. JUST BOOST. 🔥';
+        sInput.value = '2.0';
+      } else if (type === 'sad') {
+        pInput.value = 'sad emotional football edit slow mo dark aesthetic';
+        cInput.value = 'Men and their inability to express... 🥀\nHe never told anyone how much it hurt.\nStill showed up every single day.\nThe last one hits different. 💔';
+        sInput.value = '3.2';
+      } else if (type === 'retro') {
+        pInput.value = 'retro crt scanline letterbox ballon dor football edit';
+        cInput.value = 'IN PRIME MESSI-RONALDO | BALLON D\'OR RACE, XAVI CAME 3RD | (and we talk about him)\n| BUT WE NEVER TALK | ABOUT THIS GUY\nWON THE GOLDEN BOOT | IN EURO 2016 |\nALSO FINISHED 3RD | IN THE 2016 BALLON D\'OR |';
+        sInput.value = '2.4';
+      } else if (type === 'phonk') {
+        pInput.value = 'hard anime phonk beat shake flash glitch fast edit';
+        cInput.value = 'THEY DOUBTED HIM.\nWATCH WHAT HAPPENED NEXT.\nPURE DOMINANCE.\nUNSTOPPABLE. ⚡';
+        sInput.value = '1.6';
+      } else if (type === 'roblox') {
+        pInput.value = 'roblox horror story in this town creepy red voice';
+        cInput.value = 'In this town, never look at the moon after midnight.\nAt 11:59 PM, the streetlights flicker red.\nI dropped my keys outside at 12:01 AM.\nThe moon was a giant glowing eye staring back.';
+        sInput.value = '3.5';
+      }
+      analyzePrompt();
+    }
+
+
+    function analyzePrompt() {
+      const p = document.getElementById('stylePrompt').value.toLowerCase();
+      let config = {
+        modeName: 'Balanced Viral Edit', speed: 0.85, letterbox: false, scanlines: false,
+        shake: false, carHud: false, whipZoom: false, particles: false, tts: false,
+        fontStyle: 'bold', filter: 'contrast(118%) brightness(88%) saturate(95%)',
+        accent: '#ff3355', flashStrength: 3.0
+      };
+
+
+      if (p.includes('bmw') || p.includes('car') || p.includes('drift') || p.includes('m4') || p.includes('m5') || p.includes('drive')) {
+        config.modeName = 'BMW / Night Car Edit'; config.speed = 0.80; config.shake = true;
+        config.carHud = true; config.whipZoom = true; config.fontStyle = 'impact';
+        config.filter = 'contrast(135%) brightness(84%) saturate(125%)'; config.accent = '#00a8ff'; config.flashStrength = 4.8;
+      }
+      if (p.includes('sad') || p.includes('emotional') || p.includes('broken') || p.includes('inability')) {
+        config.modeName = 'Sad Emotional Aesthetic'; config.speed = 0.62; config.fontStyle = 'serif';
+        config.filter = 'contrast(120%) brightness(75%) saturate(60%)'; config.accent = '#94a3b8'; config.flashStrength = 2.0;
+      }
+      if (p.includes('retro') || p.includes('crt') || p.includes('scanline') || p.includes('letterbox') || p.includes('ballon')) {
+        config.modeName = 'Retro CRT Letterbox Edit'; config.letterbox = true; config.scanlines = true;
+        config.fontStyle = '3tier'; config.speed = 0.75; config.filter = 'contrast(124%) brightness(85%) saturate(90%)'; config.flashStrength = 4.2;
+      }
+      if (p.includes('phonk') || p.includes('hard') || p.includes('anime') || p.includes('shake') || p.includes('glitch')) {
+        if (!config.carHud) config.modeName = 'Hard Beat / Phonk Velocity';
+        config.shake = true; config.whipZoom = true; config.fontStyle = 'impact';
+        config.filter = 'contrast(140%) brightness(90%) saturate(120%)';
+        if (!config.carHud) config.accent = '#ffcc00';
+        config.flashStrength = 5.5;
+      }
+      if (p.includes('roblox') || p.includes('horror') || p.includes('story') || p.includes('creepy')) {
+        config.modeName = 'Creepy Story / Roblox Mode'; config.particles = true;
+        config.tts = p.includes('voice') || p.includes('story'); config.fontStyle = 'impact';
+        config.filter = 'contrast(125%) brightness(78%) saturate(80%)'; config.accent = '#ff2a55';
+      }
+
+
+      aiBadge.innerHTML = `🤖 Active Engine: <b>{config.speed}x speed{config.whipZoom ? ', Whip-Zoom' : ''}${config.letterbox ? ', Letterbox' : ''})`;
+      return config;
+    }
+
+
+    document.getElementById('mediaInput').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files);
+      if (!files.length) return;
+      mediaList = [];
+      statusEl.innerText = `Loading ${files.length} clip(s)...`;
+      for (let f of files) {
+        const url = URL.createObjectURL(f);
+        if (f.type.startsWith('video/')) {
+          const v = document.createElement('video');
+          v.src = url; v.muted = true; v.loop = true; v.playsInline = true;
+          await new Promise(r => { v.onloadeddata = r; });
+          mediaList.push({ type: 'video', el: v });
+        } else if (f.type.startsWith('image/')) {
+          const img = new Image();
+          img.src = url;
+          await new Promise(r => { img.onload = r; });
+          mediaList.push({ type: 'image', el: img });
+        }
+      }
+      statusEl.innerText = `✅ Loaded ${mediaList.length} clip(s)!`;
+    });
+
+
+    document.getElementById('audioInput').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      audioUrl = URL.createObjectURL(f);
+      statusEl.innerText = `🎵 Audio loaded: ${f.name}`;
+    });
+
+
+    function drawCover(el, x, y, w, h) {
+      const mw = el.videoWidth || el.width;
+      const mh = el.videoHeight || el.height;
+      const s = Math.max(w / mw, h / mh);
+      ctx.drawImage(el, x + (w - mw * s) / 2, y + (h - mh * s) / 2, mw * s, mh * s);
+    }
+
+
+    function strokeFill(txt, x, y, fill, sw = 6) {
+      if (!txt) return;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = sw;
+      ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+      ctx.strokeText(txt, x, y);
+      ctx.fillStyle = fill;
+      ctx.fillText(txt, x, y);
+    }
+
+
+    function wrapLines(text, maxW) {
+      const words = text.split(' ');
+      const out = [];
+      let cur = '';
+      for (let w of words) {
+        let t = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(t).width > maxW) { out.push(cur); cur = w; }
+        else cur = t;
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+
+    async function startEngine(exportVideo) {
+      if (running) return;
+      const raw = document.getElementById('captionsInput').value.split('\n').map(s => s.trim()).filter(Boolean);
+      if (!raw.length) return;
+
+
+      const cfg = analyzePrompt();
+      const secPerScene = parseFloat(document.getElementById('secInput').value) * 1000;
+      const watermark = document.getElementById('watermarkInput').value.trim();
+      const totalDur = raw.length * secPerScene;
+
+
+      running = true;
+      let audioEl = null, recorder = null;
+      let chunks = [];
+      const cStream = canvas.captureStream(30);
+      let finalStream = cStream;
+
+
+      if (audioUrl) {
+        audioEl = new Audio(audioUrl);
+        const aCtx = new AudioContext();
+        const src = aCtx.createMediaElementSource(audioEl);
+        const dest = aCtx.createMediaStreamDestination();
+        src.connect(dest);
+        src.connect(aCtx.destination);
+        finalStream = new MediaStream([...cStream.getVideoTracks(), ...dest.stream.getAudioTracks()]);
+        audioEl.play();
+      }
+
+
+      if (exportVideo) {
+        recorder = new MediaRecorder(finalStream, { mimeType: 'video/webm' });
+        recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'omni_edit.webm';
+          a.click();
+          statusEl.innerText = "✅ Downloaded 'omni_edit.webm' to your Files!";
+        };
+        recorder.start();
+        statusEl.innerText = "🔴 Rendering edit... Keep tab open!";
+      } else {
+        statusEl.innerText = "▶️ Playing preview...";
+      }
+
+
+      const startT = performance.now();
+      let lastIdx = -1;
+      const barH = cfg.letterbox ? 135 : 0;
+      const fY = barH, fH = canvas.height - barH * 2;
+
+
+      function loop(now) {
+        const elapsed = now - startT;
+        if (elapsed >= totalDur) {
+          running = false;
+          window.speechSynthesis.cancel();
+          if (audioEl) audioEl.pause();
+          mediaList.forEach(m => { if (m.type === 'video') m.el.pause(); });
+          if (recorder && recorder.state !== 'inactive') recorder.stop();
+          else statusEl.innerText = "Preview finished.";
+          return;
+        }
+
+
+        const idx = Math.min(Math.floor(elapsed / secPerScene), raw.length - 1);
+        const prog = (elapsed % secPerScene) / secPerScene;
+
+
+        if (idx !== lastIdx) {
+          lastIdx = idx;
+          if (cfg.tts && !audioUrl) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(raw[idx].replace(/\|/g, ' '));
+            u.rate = 1.05;
+            window.speechSynthesis.speak(u);
+          }
+          if (mediaList.length > 0) {
+            mediaList.forEach(m => { if (m.type === 'video') m.el.pause(); });
+            const cur = mediaList[idx % mediaList.length];
+            if (cur.type === 'video') {
+              cur.el.currentTime = 0;
+              cur.el.playbackRate = cfg.speed;
+              cur.el.play();
+            }
+          }
+        }
+
+
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, fY, canvas.width, fH);
+        ctx.clip();
+
+
+        let zoom = prog < 0.15 ? 1.18 - (prog / 0.15) * 0.15 : 1.03 + prog * 0.08;
+        if (cfg.whipZoom && prog > 0.85) zoom += ((prog - 0.85) / 0.15) * 0.25;
+        const sx = (cfg.shake && prog < 0.20) ? (Math.random() - 0.5) * 22 : 0;
+        const sy = (cfg.shake && prog < 0.20) ? (Math.random() - 0.5) * 22 : 0;
+
+
+        ctx.translate(canvas.width / 2 + sx, canvas.height / 2 + sy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-canvas.width / 2, -canvas.height / 2);
+
+
+        ctx.filter = cfg.filter;
+        if (mediaList.length > 0) {
+          drawCover(mediaList[idx % mediaList.length].el, 0, fY, canvas.width, fH);
+        } else {
+          const g = ctx.createRadialGradient(270, 480, 40, 270, 480, 560);
+          g.addColorStop(0, cfg.carHud ? '#091e3a' : '#1e293b');
+          g.addColorStop(1, '#04060a');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, fY, canvas.width, fH);
+        }
+        ctx.filter = 'none';
+        ctx.restore();
+
+
+        if (cfg.particles) {
+          ctx.fillStyle = 'rgba(255, 42, 85, 0.45)';
+          for (let pt of particles) {
+            pt.y += pt.vy;
+            if (pt.y < fY) pt.y = fY + fH;
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+
+
+        if (cfg.scanlines) {
+          ctx.fillStyle = scanPattern;
+          ctx.fillRect(0, fY, canvas.width, fH);
+        }
+
+
+        const vig = ctx.createRadialGradient(270, 480, 130, 270, 480, 500);
+        vig.addColorStop(0, 'rgba(0,0,0,0.06)');
+        vig.addColorStop(1, 'rgba(0,0,0,0.75)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, fY, canvas.width, fH);
+
+
+        if (cfg.carHud) {
+          ctx.fillStyle = '#00a8ff'; ctx.fillRect(24, 24, 34, 6);
+          ctx.fillStyle = '#0047ab'; ctx.fillRect(58, 24, 34, 6);
+          ctx.fillStyle = '#e60026'; ctx.fillRect(92, 24, 34, 6);
+          const kmh = Math.floor(140 + (idx * 38) + prog * 45);
+          ctx.font = '800 16px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.fillText(`${kmh} KM/H  |  SPORT+`, canvas.width - 24, 32);
+        }
+
+
+        if (cfg.letterbox) {
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.fillRect(18, fY, canvas.width - 36, 2);
+          ctx.fillRect(18, fY + fH - 2, canvas.width - 36, 2);
+        }
+
+
+        if (prog < 0.13) {
+          ctx.fillStyle = `rgba(255,255,255,${(0.13 - prog) * cfg.flashStrength})`;
+          ctx.fillRect(0, fY, canvas.width, fH);
+        }
+
+
+        const pop = Math.min(1, prog * 9);
+        ctx.save();
+        ctx.textAlign = 'center';
+
+
+        if (cfg.fontStyle === '3tier' || raw[idx].includes('|')) {
+          const parts = raw[idx].split('|').map(s => s.trim());
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.scale(0.92 + pop * 0.08, 0.92 + pop * 0.08);
+          ctx.font = '800 17px "Segoe UI", sans-serif';
+          strokeFill(parts[0] || '', 0, -28, '#e2e8f0', 5);
+          ctx.font = '900 24px "Segoe UI", sans-serif';
+          strokeFill(parts[1] || '', 0, 4, '#ffffff', 6);
+          ctx.shadowColor = '#ff1e42'; ctx.shadowBlur = 14;
+          ctx.font = '800 22px "Segoe UI", sans-serif';
+          strokeFill(parts[2] || '', 0, 34, '#ff3355', 6);
+        } else if (cfg.fontStyle === 'serif') {
+          ctx.globalAlpha = Math.min(1, prog * 5);
+          ctx.font = 'italic 600 30px Georgia, serif';
+          ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 12;
+          ctx.fillStyle = '#f8fafc';
+          const lines = wrapLines(raw[idx], 440);
+          lines.forEach((l, i) => ctx.fillText(l, canvas.width / 2, 680 + i * 42));
+        } else {
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.scale(0.88 + pop * 0.12, 0.88 + pop * 0.12);
+          ctx.font = '900 34px "Segoe UI", sans-serif';
+          const lines = wrapLines(raw[idx].toUpperCase(), 450);
+          lines.forEach((l, i) => {
+            const yOff = (i - (lines.length - 1) / 2) * 46;
+            strokeFill(l, 0, yOff, i === 0 ? cfg.accent : '#ffffff', 7);
+          });
+        }
+        ctx.restore();
+
+
+        if (watermark) {
+          ctx.save();
+          ctx.font = '700 19px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          const wmY = cfg.letterbox ? (fY + fH - 24) : (canvas.height - 55);
+          strokeFill(watermark, canvas.width / 2, wmY, 'rgba(255,255,255,0.85)', 5);
+          ctx.restore();
+        }
+
+
+        requestAnimationFrame(loop);
+      }
+
+
+      requestAnimationFrame(loop);
+    }
+
+
+    analyzePrompt();
+  </script>
+</body>
+</html>
